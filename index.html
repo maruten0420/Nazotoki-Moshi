@@ -380,7 +380,7 @@
 
             // ← ここから「別の」useEffect
             useEffect(() => {
-                if (!selectedRiddle) {
+                if (selectedRiddle == null) {
                     setRiddleInfo({ creator: '-', count: '-', limit: '-' });
                     return;
                 }
