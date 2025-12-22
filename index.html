@@ -40,6 +40,7 @@
             background-size: 20px 20px;
         }
 
+        /* 解説画面の画像スクロールコンテナ */
         .explanation-scroll-container {
             display: flex;
             flex-direction: column;
@@ -72,6 +73,7 @@
             try {
                 const response = await fetch(path, { method: 'HEAD' });
                 if (response.ok) return true;
+                // HEADが制限されている環境へのフォールバック
                 if (response.status === 405 || response.status === 403) {
                     const getRes = await fetch(path);
                     return getRes.ok;
@@ -89,14 +91,17 @@
             return null;
         };
 
+        // 複数枚の解説画像を解決する (answer**-2.png など)
         const resolveMultipleImages = async (basePatterns) => {
             const foundImages = [];
+            // 最初の1枚目を探す
             const firstImg = await resolveImage(basePatterns);
             if (!firstImg) return [];
             foundImages.push(firstImg);
 
+            // 2枚目以降をループで探す
             let suffix = 2;
-            while (suffix < 10) {
+            while (suffix < 10) { // 最大10枚程度までチェック
                 let foundThisSuffix = false;
                 for (const base of basePatterns) {
                     const extIndex = base.lastIndexOf('.');
@@ -112,6 +117,17 @@
                 suffix++;
             }
             return foundImages;
+        };
+
+        const decodeText = (buffer) => {
+            const utf8Decoder = new TextDecoder('utf-8');
+            const sjisDecoder = new TextDecoder('shift-jis');
+            
+            const utf8Text = utf8Decoder.decode(buffer);
+            // 文字化け（置換文字）が含まれているかチェック
+            if (!utf8Text.includes('')) return utf8Text;
+            
+            return sjisDecoder.decode(buffer);
         };
 
         // --- Custom Hooks ---
@@ -354,6 +370,7 @@
             useEffect(() => {
                 const checkRiddles = async () => {
                     const found = [];
+                    // ユーザー指定のパス規則 riddle/riddle**/riddle**.csv に基づいて探索
                     for (let i = 0; i < MAX_RIDDLE_CHECK; i++) {
                         const padded = String(i).padStart(2, '0');
                         const unpadded = String(i);
@@ -389,10 +406,12 @@
                     setRiddleInfo(prev => ({ ...prev, creator: '読み込み中...', introImgSrc: null }));
                     try {
                         const response = await fetch(selectedRiddle.path);
-                        const text = await response.text();
+                        const buffer = await response.arrayBuffer();
+                        const text = decodeText(buffer);
                         const firstLine = text.split(/\r\n|\n/)[0];
                         const [count, , limit, creator] = firstLine.split(',');
 
+                        // 導入画像のチェック riddle*_00.png
                         const dir = `riddle/${selectedRiddle.folder}`;
                         const introPatterns = FILE_EXTENSIONS.map(ext => `${dir}/${selectedRiddle.csv}_00${ext}`);
                         const foundIntro = await resolveImage(introPatterns);
@@ -443,6 +462,7 @@
                             </div>
 
                             <div className="flex flex-col items-center justify-center space-y-4 pt-4">
+                                {/* 導入説明画像の表示 */}
                                 {riddleInfo.introImgSrc && (
                                     <div className="w-full max-w-2xl bg-white border border-gray-200 shadow-sm rounded-lg overflow-hidden">
                                         <img src={riddleInfo.introImgSrc} alt="説明文" className="w-full h-auto" />
@@ -450,8 +470,16 @@
                                 )}
                                 <button onClick={() => selectedRiddle && onStart(handleName || "(未入力)", selectedRiddle)} disabled={!selectedRiddle} className={`font-bold text-xl py-4 px-12 rounded-full shadow-lg transition-all ${selectedRiddle ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-gray-300 text-white cursor-not-allowed'}`}>模試を受ける</button>
                                 <div className="text-[10px] text-gray-400 text-left leading-relaxed w-full max-w-lg">
-                                    <p>・本サイトは非公式の謎解き試験シミュレーターです。</p>
-                                    <p>・リロードすると進行状況が失われます。推奨環境：Chrome / Safari 最新版</p>
+                                    <p>・このサイトは本家謎検の挙動とは異なることがあります。</p>
+                                    <p>・このサイトはSCRAP、および本家謎検とは一切関係ございません。</p>
+                                    <p>・このサイトで起こった責任に関して一切の責任を負いかねます。</p>
+                                    <p>・画像が表示されない場合は、ページの再読み込みを行ってください。</p>
+                                    <p>・ページの再読み込みや「戻る」を行うと、進行状況がリセットされます。</p>
+                                    <p>・途中で拡大率を変えないようご注意ください。</p>
+                                    <p>・画面の回転を行うとレイアウトが崩れる場合があります。</p>
+                                    <p>・なるべく通信環境の良い場所でプレイしてください。</p>
+                                    <p>・不具合を発見した場合はまるてん(@maruten1420)までご連絡ください、ただし謎に関する質問はお答えいたしかねます。</p>
+                                    <p>・推奨環境: Google Chrome / Safari 最新版</p>
                                 </div>
                             </div>
                         </div>
@@ -566,6 +594,7 @@
                             <div className="flex-1 flex items-center justify-center p-2 relative bg-blue-50/50 grid-pattern">
                                 <div className="w-full h-full max-w-5xl relative flex items-center justify-center">
                                     <div className="relative w-full h-full select-none bg-white shadow-xl border border-gray-200 rounded-lg overflow-hidden flex items-center justify-center">
+                                        {/* 画像サイズ自動調整(max-hを制限して解答欄を保護) */}
                                         <AsyncImage srcs={currentQ?.imageSrcs} alt={`Q ${currentQ?.id}`} className="max-w-full max-h-full object-contain pointer-events-none" />
                                         <div className="absolute inset-0 w-full h-full">
                                             <CanvasLayer drawings={drawings[currentQ?.id] || []} onDrawEnd={(s) => setDrawings(prev => ({ ...prev, [currentQ.id]: [...(prev[currentQ.id] || []), s] }))} tool={tool} color={color} isVisible={isToolbarVisible} />
@@ -663,9 +692,11 @@
                 const item = results.grading[index];
                 let srcs = [];
                 if (type === 'image') {
+                    // 問題画像
                     const found = await resolveImage(item.imageSrcs);
                     srcs = found ? [found] : [];
                 } else {
+                    // 解説画像 (複数枚対応)
                     srcs = await resolveMultipleImages(item.explanationSrcs);
                 }
                 setModalState({ index, type, srcs });
@@ -768,7 +799,8 @@
                 setCurrentRiddleLabel(r.csv);
                 try {
                     const response = await fetch(r.path);
-                    const text = await response.text();
+                    const buffer = await response.arrayBuffer();
+                    const text = decodeText(buffer);
                     const lines = text.split(/\r\n|\n/).filter(l => l.trim());
                     const head = lines[0].split(',');
                     const totalQ = parseInt(head[0], 10) || 0;
@@ -786,11 +818,13 @@
                     const temp = [];
                     const startLine = selCount + 1;
 
+                    // 問題構成の作成
                     for (let i = 0; i < totalQ; i++) {
                         const lineIdx = startLine + i;
                         if (!lines[lineIdx]) break;
                         const cols = lines[lineIdx].split(',');
                         const qId = i + 1;
+                        // ファイル名規則 riddle**_01.png などのパターン生成
                         const qNums = [String(qId), String(qId).padStart(2, '0')];
                         
                         const imageSrcs = [];
@@ -803,6 +837,7 @@
                         const explanationSrcs = [];
                         for (const n of qNums) {
                             for (const ext of FILE_EXTENSIONS) {
+                                // answer_01.png などのパターン
                                 explanationSrcs.push(`${dir}/answer_${n}${ext}`);
                                 explanationSrcs.push(`${dir}/answer${n}${ext}`);
                             }
@@ -817,6 +852,10 @@
                             primaryAnswer: cols[1]?.trim() 
                         });
                     }
+
+                    // プリロード(全問題画像が揃ってから開始)
+                    await Promise.all(temp.map(q => resolveImage(q.imageSrcs)));
+
                     setConfig(temp); 
                     setScreen('exam');
                 } catch (e) { alert("データの読み込みに失敗しました。"); }
