@@ -1061,8 +1061,7 @@
                         const isSelection = !!selectionMap[qId];
                         const qStr = String(qId).padStart(2, '0');
                         const imgBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/riddle${riddleId}_${qStr}`;
-
-                        const ansBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/answer_${qId}`;
+                        const ansBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/answer_${qStr}`;
 
                         const imageSrcs = FILE_EXTENSIONS.map(ext => imgBase + ext);
 
