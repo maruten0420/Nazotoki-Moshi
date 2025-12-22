@@ -169,7 +169,7 @@
                 <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 animate-fade-in cursor-pointer" onClick={onClose}>
                     <div className="relative w-full max-w-4xl h-[90vh] bg-transparent flex flex-col cursor-default" onClick={e => e.stopPropagation()}>
                         <button onClick={onClose} className="absolute -top-10 right-0 text-white hover:text-gray-300 z-50"><i className="fas fa-times text-3xl"></i></button>
-                        <div className="overflow-y-auto overflow-x-hidden flex-1 rounded bg-white/10 backdrop-blur-sm p-4 space-y-4 text-center">
+                        <div className="overflow-y-auto overflow-x-hidden flex-1 rounded bg-white/10 backdrop-blur-sm p-4 space-y-4 text-center custom-scrollbar">
                             {images.map((src, idx) => (
                                 <div key={idx} className="w-full flex justify-center">
                                     <AsyncImage 
@@ -229,7 +229,6 @@
                             </div>
                         </div>
                         <div className="flex flex-col items-center mt-8 space-y-4 w-full">
-                            {/* Description Image - Only shows if file exists (handled by AsyncImage silent=true) */}
                             <div className="w-full max-w-2xl">
                                 <AsyncImage 
                                     src={descriptionImage} 
@@ -558,7 +557,7 @@
                                 <div className="flex items-center space-x-2 md:space-x-4 max-w-4xl mx-auto">
                                     <button onClick={() => toggleBookmark(currentQ.id)} className={`flex flex-col items-center justify-center p-1 md:p-2 w-10 md:w-14 h-10 md:h-14 ${bookmarks[currentQ.id] ? 'bg-gray-800 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'} transition-colors rounded-sm`}>
                                         <div className="text-[8px] md:text-[9px] mb-0.5 whitespace-nowrap hidden md:block">後で解く</div>
-                                        <Bookmark size={16} className={bookmarks[currentQ.id] ? 'text-white fill-current' : 'text-gray-400'} />
+                                        <i className={`fas fa-bookmark text-base md:text-xl ${bookmarks[currentQ.id] ? 'text-white' : 'text-gray-400'}`}></i>
                                     </button>
                                     <div className="flex-1 border-2 border-black h-10 md:h-14 flex items-center px-2 md:px-4 relative bg-gray-100">
                                         {currentQ.type === 'text' ? (
@@ -583,7 +582,7 @@
                                     </div>
                                 </div>
                                 <div className="md:hidden mt-1 text-center">
-                                    <button onClick={() => setIsMenuOpen(true)} className="text-xs font-bold flex items-center justify-center w-full py-1 bg-white border shadow-sm"><List className="mr-2" size={14} /> 問題一覧を見る</button>
+                                    <button onClick={() => setIsMenuOpen(true)} className="text-xs font-bold flex items-center justify-center w-full py-1 bg-white border shadow-sm"><i className="fas fa-list-ol mr-2"></i> 問題一覧を見る</button>
                                 </div>
                             </div>
                         </div>
@@ -649,8 +648,8 @@
                         isCorrect = q.correctAnswerList.some(ans => ans === userAnsText || ans === userAnsFull);
                     } else {
                         displayUserAns = userAns || "未回答";
-                        // Display ONLY the primary answer (2nd column in CSV)
-                        displayCorrectAns = q.primaryAnswer || "";
+                        // Display ALL valid answers joined by " / "
+                        displayCorrectAns = q.correctAnswerList.join(" / ");
                         isCorrect = q.correctAnswerList.includes(userAns);
                     }
 
