@@ -359,30 +359,21 @@
             useEffect(() => {
                 const checkRiddles = async () => {
                     const validRiddles = [];
-                    const checks = Array.from({ length: MAX_RIDDLE_CHECK }, (_, i) => i + 1).map(async (num) => {
+
+                    const checks = Array.from({ length: MAX_RIDDLE_CHECK }, (_, i) => i).map(async (num) => {
                         try {
-                            const csvPath = `riddle/riddle${num}/riddle${num}.csv`;
-                            const response = await fetch(csvPath, { method: 'HEAD' }); 
-                            if (response.ok) {
-                                return num;
-                            } else if (response.status === 405) {
-                                const responseGet = await fetch(csvPath, { method: 'GET' });
-                                if (responseGet.ok) return num;
-                            }
-                        } catch (e) {}
+                            const csvPath = `riddle/riddle${String(num).padStart(2,'0')}/riddle${num}.csv`;
+                            const res = await fetch(csvPath, { method: 'HEAD' });
+                            if (res.ok) return num;
+                        } catch {}
                         return null;
                     });
 
-                    const results = await Promise.all(checks);
-                    const found = results.filter(n => n !== null).sort((a, b) => a - b);
-                    setAvailableRiddles(found);
-                    if (found.length > 0) {
-                        setSelectedRiddle(found[0]);
-                    }
+                    const results = (await Promise.all(checks)).filter(v => v !== null);
+                    setAvailableRiddles(results);
+                    if (results.length) setSelectedRiddle(results[0]);
                     setIsChecking(false);
                 };
-                checkRiddles();
-            }, []);
 
             useEffect(() => {
                 if (!selectedRiddle) {
@@ -463,6 +454,17 @@
                             </div>
                             <div className="flex flex-col items-center justify-center mt-8 md:mt-12 space-y-4">
                                 {/* ボタン：赤→青 */}
+                                {/* ★追加：開始前説明画像（存在する場合のみ表示） */}
+                                {selectedRiddle && (
+                                    <AsyncImage
+                                        srcs={[
+                                            `riddle/riddle${String(selectedRiddle).padStart(2,'0')}/riddle${selectedRiddle}_00.png`
+                                        ]}
+                                        fallback={null}
+                                        className="w-full h-auto mb-4"
+                                        mode="scroll"
+                                    />
+                                )}
                                 <button onClick={() => selectedRiddle && onStart(handleName || "(未入力)", selectedRiddle)} disabled={!selectedRiddle} className={`font-bold text-lg md:text-xl py-3 md:py-4 px-8 md:px-12 rounded-full shadow-lg transition-all ${selectedRiddle ? 'bg-blue-600 hover:bg-blue-700 text-white hover:shadow-xl' : 'bg-gray-300 text-white cursor-not-allowed'}`}>模試を受ける</button>
                                 <div className="text-xs text-gray-500 text-left leading-relaxed w-full max-w-lg bg-gray-50 p-4 rounded-lg border border-gray-200">
                                     <p>・このサイトは本家謎検の挙動とは異なることがあります。</p>
@@ -1052,11 +1054,20 @@
                         const primaryAnswer = cols[1] ? cols[1].trim() : ""; 
                         const qId = i + 1;
                         const isSelection = !!selectionMap[qId];
-                        const qNum = String(qId).padStart(2, '0');
-                        const imgBase = `riddle/riddle${riddleId}/riddle${riddleId}_${qNum}`;
-                        const ansBase = `riddle/riddle${riddleId}/answer_${qNum}`;
+                        const imgBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/riddle${riddleId}_${qId}`;
+                        const ansBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/answer_${qId}`;
+
                         const imageSrcs = FILE_EXTENSIONS.map(ext => imgBase + ext);
-                        const explanationSrcs = FILE_EXTENSIONS.map(ext => ansBase + ext);
+
+                        // 解説は -2, -3, ... を許容
+                        const explanationSrcs = [];
+                        FILE_EXTENSIONS.forEach(ext => {
+                            explanationSrcs.push(ansBase + ext);
+                            for (let i = 2; i <= 10; i++) {
+                                explanationSrcs.push(`${ansBase}-${i}${ext}`);
+                            }
+                        });
+
                         tempConfig.push({
                             id: qId,
                             imageSrcs: imageSrcs,
