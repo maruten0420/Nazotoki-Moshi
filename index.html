@@ -1054,12 +1054,7 @@
                     const timeLimitStr = headCols[2] || '';
 
                     const totalQuestions = parseInt(totalStr, 10) || 0;
-
-                    // ★ riddle0 はチュートリアル扱い
-                    let selectionCount = 0;
-                    if (riddleId !== 0) {
-                        selectionCount = parseInt(selCountStr, 10) || 0;
-                    }
+                    const selectionCount = parseInt(selCountStr, 10) || 0;
 
                     const parsedLimit = parseInt(timeLimitStr, 10);
                     setTimeLimit(!isNaN(parsedLimit) && parsedLimit > 0 ? parsedLimit : 60);
