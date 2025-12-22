@@ -22,12 +22,12 @@
             user-select: none; 
             touch-action: none; 
             overflow: hidden;
-            background-color: #f0f9ff; /* 薄い青背景 */
+            background-color: #f0f9ff;
         }
         .font-number { font-family: 'Oswald', sans-serif; letter-spacing: 0.05em; }
         .custom-scrollbar::-webkit-scrollbar { width: 6px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: #ffffff; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #93c5fd; border-radius: 3px; } /* 青系のスクロールバー */
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #93c5fd; border-radius: 3px; }
         .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
         .cursor-pen { cursor: crosshair; }
         .cursor-eraser { cursor: cell; } 
@@ -35,10 +35,18 @@
         .animate-fade-in { animation: fadeIn 0.5s ease-in-out; }
         * { -webkit-tap-highlight-color: transparent; }
 
-        /* 方眼紙パターンの背景 */
         .grid-pattern {
             background-image: linear-gradient(#e0f2fe 1px, transparent 1px), linear-gradient(90deg, #e0f2fe 1px, transparent 1px);
             background-size: 20px 20px;
+        }
+
+        /* 解答解説の縦並び表示用 */
+        .explanation-scroll-container {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            padding: 1rem;
+            width: 100%;
         }
     </style>
 </head>
@@ -51,51 +59,65 @@
 
         // --- Constants ---
         const FILE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.jfif', '.gif'];
-        const MAX_RIDDLE_CHECK = 20;
+        const MAX_RIDDLE_CHECK = 30; // 検索範囲を少し拡大
 
-        // --- Custom Hook ---
-        const useViewportHeight = () => {
-            const [height, setHeight] = useState(window.innerHeight);
-            useEffect(() => {
-                const handleResize = () => setHeight(window.innerHeight);
-                window.addEventListener('resize', handleResize);
-                window.addEventListener('orientationchange', handleResize);
-                return () => {
-                    window.removeEventListener('resize', handleResize);
-                    window.removeEventListener('orientationchange', handleResize);
-                };
-            }, []);
-            return height;
-        };
+        // --- Utility Functions ---
 
         const getCircledNumber = (index) => {
             const circled = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
             return circled[index] || `(${index + 1})`;
         };
 
-        const resolveImage = (srcs) => {
+        // 画像の存在確認（単一）
+        const checkImageExists = (src) => {
             return new Promise((resolve) => {
-                let attempt = 0;
-                const tryNext = () => {
-                    if (attempt >= srcs.length) {
-                        resolve(null);
-                        return;
-                    }
-                    const img = new Image();
-                    img.src = srcs[attempt];
-                    img.onload = () => resolve(srcs[attempt]);
-                    img.onerror = () => {
-                        attempt++;
-                        tryNext();
-                    };
-                };
-                tryNext();
+                const img = new Image();
+                img.src = src;
+                img.onload = () => resolve(true);
+                img.onerror = () => resolve(false);
             });
+        };
+
+        // 候補の中から最初に見つかった画像を返す
+        const resolveImage = async (srcs) => {
+            for (const src of srcs) {
+                if (await checkImageExists(src)) return src;
+            }
+            return null;
+        };
+
+        // 複数枚の画像を解決（-2, -3...）
+        const resolveMultipleImages = async (basePatterns) => {
+            const foundImages = [];
+            
+            // 1枚目を探す
+            const firstImg = await resolveImage(basePatterns);
+            if (!firstImg) return [];
+            foundImages.push(firstImg);
+
+            // 2枚目以降を探す (-2, -3...)
+            // 拡張子の手前に -n を差し込む
+            let suffix = 2;
+            while (suffix < 10) { // 最大10枚程度まで
+                let foundThisSuffix = false;
+                for (const base of basePatterns) {
+                    const extIndex = base.lastIndexOf('.');
+                    if (extIndex === -1) continue;
+                    const suffixPath = base.slice(0, extIndex) + `-${suffix}` + base.slice(extIndex);
+                    if (await checkImageExists(suffixPath)) {
+                        foundImages.push(suffixPath);
+                        foundThisSuffix = true;
+                        break; 
+                    }
+                }
+                if (!foundThisSuffix) break; // 見つからなければ終了
+                suffix++;
+            }
+            return foundImages;
         };
 
         // --- UI Components ---
 
-        // コーナー装飾コンポーネント
         const CornerDeco = () => (
             <>
                 <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-blue-800 rounded-tl-lg pointer-events-none z-50"></div>
@@ -137,19 +159,18 @@
                     return;
                 }
                 let isMounted = true;
-                let attemptIndex = 0;
-                const loadNext = () => {
-                    if (attemptIndex >= candidates.length) {
-                        if (isMounted) { setError(true); setLoading(false); }
-                        return;
+                const load = async () => {
+                    const resolved = await resolveImage(candidates);
+                    if (isMounted) {
+                        if (resolved) {
+                            setLoadedSrc(resolved);
+                        } else {
+                            setError(true);
+                        }
+                        setLoading(false);
                     }
-                    const img = new Image();
-                    const currentCandidate = candidates[attemptIndex];
-                    img.src = currentCandidate;
-                    img.onload = () => { if (isMounted) { setLoadedSrc(currentCandidate); setLoading(false); } };
-                    img.onerror = () => { if (isMounted) { attemptIndex++; loadNext(); } };
                 };
-                loadNext();
+                load();
                 return () => { isMounted = false; };
             }, [src, srcs]);
 
@@ -227,7 +248,6 @@
                 } else {
                     ctx.globalCompositeOperation = 'source-over';
                     ctx.lineWidth = 3;
-                    // 色のロジックは維持（赤ペンは赤く）
                     ctx.strokeStyle = stroke.color === 'black' ? '#000' : stroke.color === 'red' ? '#ff0000' : '#0000ff';
                 }
                 if (stroke.tool === 'line' && stroke.points.length > 1) {
@@ -320,7 +340,6 @@
                     answerText = userAnswer;
                 }
             }
-            // 配色を青ベースに変更
             const bgClass = isActive ? 'bg-blue-100' : (isAnswered ? 'bg-gray-100' : 'bg-white');
             const textClass = isAnswered ? 'text-gray-500' : 'text-gray-800';
 
@@ -337,7 +356,6 @@
                         </div>
                         <div className="col-start-1 row-start-2 flex items-end self-end h-full relative w-full overflow-hidden">
                             <div className="flex items-center w-full gap-2">
-                                {/* ブックマークもテーマに合わせて青系に変更 */}
                                 {isBookmarked && <div className="text-blue-500 flex-shrink-0"><i className="fas fa-bookmark text-xl"></i></div>}
                                 {isAnswered && <span className="text-sm font-bold truncate flex-1 min-w-0 text-left">{answerText}</span>}
                             </div>
@@ -353,28 +371,30 @@
             const [handleName, setHandleName] = useState(initialName || "");
             const [selectedRiddle, setSelectedRiddle] = useState(null);
             const [availableRiddles, setAvailableRiddles] = useState([]);
-            const [riddleInfo, setRiddleInfo] = useState({ creator: '...', count: '...', limit: '...' });
+            const [riddleInfo, setRiddleInfo] = useState({ creator: '...', count: '...', limit: '...', introImgSrc: null });
             const [isChecking, setIsChecking] = useState(true);
 
             useEffect(() => {
                 const checkRiddles = async () => {
                     const validRiddles = [];
-                    const checks = Array.from({ length: MAX_RIDDLE_CHECK }, (_, i) => i + 1).map(async (num) => {
-                        try {
-                            const csvPath = `riddle/riddle${num}/riddle${num}.csv`;
-                            const response = await fetch(csvPath, { method: 'HEAD' }); 
-                            if (response.ok) {
-                                return num;
-                            } else if (response.status === 405) {
-                                const responseGet = await fetch(csvPath, { method: 'GET' });
-                                if (responseGet.ok) return num;
-                            }
-                        } catch (e) {}
+                    // riddle1, riddle01, riddle_1 などに対応するため少し柔軟に探索
+                    const folders = Array.from({ length: MAX_RIDDLE_CHECK }, (_, i) => i + 1);
+                    const checks = folders.map(async (num) => {
+                        const patterns = [
+                            { id: num, path: `riddle/riddle${num}/riddle${num}.csv`, label: `riddle${num}` },
+                            { id: num, path: `riddle/riddle${String(num).padStart(2,'0')}/riddle${String(num).padStart(2,'0')}.csv`, label: `riddle${String(num).padStart(2,'0')}` }
+                        ];
+                        for (const p of patterns) {
+                            try {
+                                const response = await fetch(p.path, { method: 'HEAD' });
+                                if (response.ok) return p;
+                            } catch (e) {}
+                        }
                         return null;
                     });
 
                     const results = await Promise.all(checks);
-                    const found = results.filter(n => n !== null).sort((a, b) => a - b);
+                    const found = results.filter(n => n !== null);
                     setAvailableRiddles(found);
                     if (found.length > 0) {
                         setSelectedRiddle(found[0]);
@@ -386,13 +406,13 @@
 
             useEffect(() => {
                 if (!selectedRiddle) {
-                    setRiddleInfo({ creator: '-', count: '-', limit: '-' });
+                    setRiddleInfo({ creator: '-', count: '-', limit: '-', introImgSrc: null });
                     return;
                 }
                 const fetchRiddleInfo = async () => {
-                    setRiddleInfo({ creator: '読み込み中...', count: '...', limit: '...' });
+                    setRiddleInfo(prev => ({ ...prev, creator: '読み込み中...', introImgSrc: null }));
                     try {
-                        const csvPath = `riddle/riddle${selectedRiddle}/riddle${selectedRiddle}.csv`;
+                        const csvPath = selectedRiddle.path;
                         const response = await fetch(csvPath);
                         if (!response.ok) throw new Error('Not found');
                         const buffer = await response.arrayBuffer();
@@ -401,13 +421,21 @@
                         const firstLine = text.split(/\r\n|\n/)[0];
                         if (!firstLine) throw new Error('Empty');
                         const [count, , limit, creator] = firstLine.split(',');
+
+                        // 説明画像 (_00) の探索
+                        const dir = csvPath.substring(0, csvPath.lastIndexOf('/'));
+                        const baseName = selectedRiddle.label;
+                        const introPatterns = FILE_EXTENSIONS.map(ext => `${dir}/${baseName}_00${ext}`);
+                        const foundIntro = await resolveImage(introPatterns);
+
                         setRiddleInfo({
                             count: count ? `${count}問` : '不明',
                             limit: limit ? `${limit}分` : '不明',
-                            creator: creator ? creator.trim() : '不明'
+                            creator: creator ? creator.trim() : '不明',
+                            introImgSrc: foundIntro
                         });
                     } catch (e) {
-                        setRiddleInfo({ creator: '不明', count: '不明', limit: '不明' });
+                        setRiddleInfo({ creator: '不明', count: '不明', limit: '不明', introImgSrc: null });
                     }
                 };
                 fetchRiddleInfo();
@@ -423,7 +451,6 @@
                 <div className="h-full overflow-y-auto relative z-20 custom-scrollbar grid-pattern">
                     <div className="flex flex-col items-center justify-center min-h-full p-4">
                         <div className="max-w-4xl w-full bg-white/90 backdrop-blur p-6 md:p-8 space-y-6 md:space-y-8 shadow-xl rounded-2xl my-auto border border-blue-100">
-                            {/* ヘッダーライン：赤→青 */}
                             <div className="border-b-2 border-blue-600 pb-4 mb-4 md:mb-8 flex justify-between items-end">
                                 <div className="h-10 md:h-12"><img src="deco/logo.png" alt="ロゴ" className="h-full object-contain" onError={(e) => e.target.style.display = 'none'} /></div>
                                 <div className="text-xs md:text-sm text-gray-500">ユーザーネーム: {handleName || "(未入力)"}</div>
@@ -440,13 +467,13 @@
                                     ) : (
                                         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4 mb-4">
                                             {availableRiddles.length > 0 ? (
-                                                availableRiddles.map(num => (
+                                                availableRiddles.map(r => (
                                                     <button 
-                                                        key={num} 
-                                                        onClick={() => setSelectedRiddle(num)}
-                                                        className={`border-2 font-bold py-2 md:py-3 px-2 md:px-4 rounded-lg shadow-sm font-number transition-all text-sm md:text-base ${selectedRiddle === num ? 'bg-blue-600 border-blue-600 text-white shadow-md transform scale-105' : 'bg-white border-blue-300 text-blue-700 hover:bg-blue-100'}`}
+                                                        key={r.label} 
+                                                        onClick={() => setSelectedRiddle(r)}
+                                                        className={`border-2 font-bold py-2 md:py-3 px-2 md:px-4 rounded-lg shadow-sm transition-all text-sm md:text-base break-all ${selectedRiddle && selectedRiddle.label === r.label ? 'bg-blue-600 border-blue-600 text-white shadow-md transform scale-105' : 'bg-white border-blue-300 text-blue-700 hover:bg-blue-100'}`}
                                                     >
-                                                        riddle{num}
+                                                        {r.label}
                                                     </button>
                                                 ))
                                             ) : (
@@ -461,19 +488,22 @@
                                     </div>
                                 </div>
                             </div>
-                            <div className="flex flex-col items-center justify-center mt-8 md:mt-12 space-y-4">
-                                {/* ボタン：赤→青 */}
+
+                            <div className="flex flex-col items-center justify-center mt-8 space-y-4">
+                                {/* 説明用画像（riddle*_00.png） */}
+                                {riddleInfo.introImgSrc && (
+                                    <div className="w-full max-w-2xl bg-white border border-gray-200 shadow-sm rounded-lg overflow-hidden animate-fade-in">
+                                        <img src={riddleInfo.introImgSrc} alt="説明" className="w-full h-auto" />
+                                    </div>
+                                )}
+
                                 <button onClick={() => selectedRiddle && onStart(handleName || "(未入力)", selectedRiddle)} disabled={!selectedRiddle} className={`font-bold text-lg md:text-xl py-3 md:py-4 px-8 md:px-12 rounded-full shadow-lg transition-all ${selectedRiddle ? 'bg-blue-600 hover:bg-blue-700 text-white hover:shadow-xl' : 'bg-gray-300 text-white cursor-not-allowed'}`}>模試を受ける</button>
-                                <div className="text-xs text-gray-500 text-left leading-relaxed w-full max-w-lg bg-gray-50 p-4 rounded-lg border border-gray-200">
+                                
+                                <div className="text-xs text-gray-500 text-left leading-relaxed w-full max-w-lg bg-gray-50 p-4 rounded-lg border border-gray-200 mt-4">
                                     <p>・このサイトは本家謎検の挙動とは異なることがあります。</p>
                                     <p>・このサイトはSCRAP、および本家謎検とは一切関係ございません。</p>
-                                    <p>・このサイトで起こった責任に関して一切の責任を負いかねます。</p>
                                     <p>・画像が表示されない場合は、ページの再読み込みを行ってください。</p>
                                     <p>・ページの再読み込みや「戻る」を行うと、進行状況がリセットされます。</p>
-                                    <p>・途中で拡大率を変えないようご注意ください。</p>
-                                    <p>・画面の回転を行うとレイアウトが崩れる場合があります。</p>
-                                    <p>・なるべく通信環境の良い場所でプレイしてください。</p>
-                                    <p>・不具合を発見した場合はまるてん(@maruten1420)までご連絡ください、ただし謎に関する質問はお答えいたしかねます。</p>
                                     <p>・推奨環境: Google Chrome / Safari 最新版</p>
                                 </div>
                             </div>
@@ -498,7 +528,6 @@
             const [modalConfig, setModalConfig] = useState({ isOpen: false, message: '', onConfirm: () => {} });
             const [isTimeUp, setIsTimeUp] = useState(false);
             const itemRefs = useRef({});
-            const listContainerRef = useRef(null);
             
             const currentQ = config && config.length > 0 ? config[currentQIndex] : null;
 
@@ -565,16 +594,6 @@
                 setModalConfig({ isOpen: true, message, onConfirm: () => { action(); setModalConfig(prev => ({ ...prev, isOpen: false })); } });
             };
 
-            useEffect(() => {
-                const handleKeyDown = (e) => {
-                    if (e.target.tagName === 'INPUT') return;
-                    if (e.key === 'ArrowLeft') navigate('prev');
-                    if (e.key === 'ArrowRight') navigate('next');
-                };
-                window.addEventListener('keydown', handleKeyDown);
-                return () => window.removeEventListener('keydown', handleKeyDown);
-            }, [currentQIndex]);
-
             const handleDrawEnd = useCallback((qId, newStroke) => {
                 if (!qId) return;
                 setDrawings(prev => {
@@ -624,20 +643,16 @@
             }
 
             return (
-                // 変更: 背景色(bg-gray-50)を削除し、透明(bg-transparent)にして親の背景画像を見せる
                 <div className="flex flex-col h-full font-sans relative z-20 overflow-hidden bg-transparent">
                     <ConfirmationModal isOpen={modalConfig.isOpen} message={modalConfig.message} onConfirm={modalConfig.onConfirm} onCancel={() => setModalConfig(prev => ({ ...prev, isOpen: false }))} />
                     
-                    {/* ヘッダー：赤→青 */}
                     <div className="bg-white border-b-2 border-blue-500 h-12 md:h-14 flex items-center justify-between px-2 md:px-4 shrink-0 z-20 shadow-sm">
                         <div className="flex items-center space-x-2 md:space-x-4">
                             <div className="h-6 md:h-8"><img src="deco/logo.png" alt="ロゴ" className="h-full object-contain" /></div>
-                            <div className="text-xs text-gray-500 hidden md:block">ユーザーネーム: {userName}</div>
                             <button onClick={() => confirmAction('本当に受検を終了しますか？', handleFinish)} className="border border-gray-400 text-gray-700 px-2 py-0.5 md:px-3 md:py-1 text-[10px] md:text-xs hover:bg-gray-100 whitespace-nowrap rounded">受検を終了する &gt;</button>
                         </div>
                         <div className="flex items-end">
-                            <span className="text-[10px] md:text-sm text-gray-600 mr-1 mb-1">残り</span>
-                            {/* タイマー：青系またはダークグレー */}
+                            <span className="text-[10px] md:text-sm text-gray-600 mr-1 mb-1 font-bold">残り</span>
                             <span className="text-2xl md:text-3xl font-mono text-blue-900 leading-none font-number">{formatTime(timeLeft)}</span>
                         </div>
                     </div>
@@ -650,7 +665,7 @@
                                     {currentQIndex < config.length - 1 && <button onClick={() => navigate('next')} className="absolute right-0 top-1/2 -translate-y-1/2 z-30 bg-white hover:bg-blue-50 rounded-full p-1 md:p-2 text-blue-600 shadow-lg transform translate-x-1/2 md:translate-x-0 w-12 h-12 md:w-16 md:h-16 flex items-center justify-center border border-blue-100"><i className="fas fa-chevron-right text-2xl md:text-3xl"></i><div className="absolute -bottom-4 text-[10px] md:text-xs text-center font-number bg-white/80 px-1 rounded text-blue-800">{String(currentQIndex + 2).padStart(2,'0')}</div></button>}
                                     
                                     <div className="relative w-full h-full select-none flex items-center justify-center bg-white shadow-lg border border-gray-200 rounded-lg overflow-hidden">
-                                        <AsyncImage srcs={currentQ ? currentQ.imageSrcs : []} alt={`Problem ${currentQ ? currentQ.id : ''}`} className="max-w-full max-h-full object-contain pointer-events-none" fallback={<div className="absolute inset-0 w-full h-full bg-blue-50 flex-col items-center justify-center text-blue-300 border-2 border-dashed border-blue-200 flex"><i className="fas fa-image text-4xl mb-2"></i><span className="text-xl font-bold text-blue-400">問題 {currentQ ? currentQ.id : ''}</span><span className="text-xs mt-2">画像を配置してください</span></div>} />
+                                        <AsyncImage srcs={currentQ ? currentQ.imageSrcs : []} alt={`Problem ${currentQ ? currentQ.id : ''}`} className="max-w-full max-h-full object-contain pointer-events-none" />
                                         <div className="absolute inset-0 w-full h-full"><CanvasLayer drawings={drawings[currentQ ? currentQ.id : ''] || []} onDrawEnd={(stroke) => handleDrawEnd(currentQ ? currentQ.id : null, stroke)} tool={tool} color={color} isVisible={isToolbarVisible} /></div>
                                     </div>
                                 </div>
@@ -661,14 +676,11 @@
                                     <button onClick={() => setIsToolbarVisible(!isToolbarVisible)} className={`w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded border border-transparent text-gray-600 hover:bg-gray-200 ${isToolbarVisible ? 'text-blue-600' : ''}`}><i className={`fas ${isToolbarVisible ? 'fa-eye' : 'fa-eye-slash'} text-sm md:text-lg`}></i></button>
                                     <div className={`flex items-center space-x-1 md:space-x-2 ${isToolbarVisible ? '' : 'invisible pointer-events-none'}`}>
                                         <div className="w-px h-5 md:h-6 bg-gray-300 mx-1"></div>
-                                        {/* ツールバーの選択ハイライト：青系に変更 */}
                                         <button onClick={() => setTool('pencil')} className={`w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded border ${tool==='pencil' ? 'border-blue-500 bg-blue-50 text-blue-600' : 'border-transparent text-gray-600 hover:bg-gray-200'}`}><i className="fas fa-pencil-alt text-sm md:text-lg"></i></button>
                                         <button onClick={() => setTool('line')} className={`w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded border ${tool==='line' ? 'border-blue-500 bg-blue-50 text-blue-600' : 'border-transparent text-gray-600 hover:bg-gray-200'}`}><i className="fas fa-slash text-sm md:text-lg"></i></button>
                                         <button onClick={() => setTool('eraser')} className={`w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded border ${tool==='eraser' ? 'border-blue-500 bg-blue-50 text-blue-600' : 'border-transparent text-gray-600 hover:bg-gray-200'}`}><i className="fas fa-eraser text-sm md:text-lg"></i></button>
                                         <div className="w-px h-5 md:h-6 bg-gray-300 mx-1"></div>
-                                        {/* カラー選択：選択枠を青系に */}
                                         <button onClick={() => setColor('black')} className={`w-6 h-6 md:w-8 md:h-8 rounded-full border-2 mx-0.5 md:mx-1 flex items-center justify-center ${color==='black' ? 'border-blue-500 scale-110' : 'border-transparent opacity-70 hover:opacity-100'}`}><div className="w-full h-full rounded-full border border-gray-300 bg-black"></div></button>
-                                        {/* 赤ペンは赤のまま残す */}
                                         <button onClick={() => setColor('red')} className={`w-6 h-6 md:w-8 md:h-8 rounded-full border-2 mx-0.5 md:mx-1 flex items-center justify-center ${color==='red' ? 'border-blue-500 scale-110' : 'border-transparent opacity-70 hover:opacity-100'}`}><div className="w-full h-full rounded-full border border-gray-300 bg-red-600"></div></button>
                                         <button onClick={() => setColor('blue')} className={`w-6 h-6 md:w-8 md:h-8 rounded-full border-2 mx-0.5 md:mx-1 flex items-center justify-center ${color==='blue' ? 'border-blue-500 scale-110' : 'border-transparent opacity-70 hover:opacity-100'}`}><div className="w-full h-full rounded-full border border-gray-300 bg-blue-600"></div></button>
                                         <div className="w-px h-5 md:h-6 bg-gray-300 mx-1"></div>
@@ -679,20 +691,18 @@
                                 </div>
                                 
                                 <div className="flex flex-row items-stretch space-x-2 max-w-4xl mx-auto h-12 md:h-14">
-                                    {/* ブックマークボタン：赤→青 */}
                                     <button onClick={() => currentQ && toggleBookmark(currentQ.id)} className={`flex flex-col items-center justify-center px-1 md:p-2 w-10 md:w-14 shrink-0 ${currentQ && bookmarks[currentQ.id] ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'} transition-colors rounded-sm`}>
-                                        <div className="text-[8px] md:text-[9px] mb-0.5 whitespace-nowrap">後で確認</div>
+                                        <div className="text-[8px] md:text-[9px] mb-0.5 whitespace-nowrap font-bold">後で確認</div>
                                         <i className={`fas fa-bookmark text-sm md:text-xl ${currentQ && bookmarks[currentQ.id] ? 'text-white' : 'text-gray-400'}`}></i>
                                     </button>
                                     
-                                    <div className="flex-1 border-2 border-black flex items-center px-2 md:px-4 relative bg-gray-100 overflow-hidden rounded-sm">
+                                    <div className="flex-1 border-2 border-black flex items-center px-2 md:px-4 relative bg-gray-100 overflow-hidden rounded-sm shadow-inner">
                                         {currentQ && currentQ.type === 'text' ? (
-                                            <input type="text" placeholder={currentQ && lockedAnswers[currentQ.id] ? "" : "解答入力"} value={currentQ ? answers[currentQ.id] || "" : ""} onChange={(e) => handleAnswerChange(e.target.value)} disabled={currentQ && lockedAnswers[currentQ.id]} className="w-full h-full bg-transparent text-lg md:text-xl outline-none disabled:text-gray-500" />
+                                            <input type="text" placeholder={currentQ && lockedAnswers[currentQ.id] ? "" : "解答入力"} value={currentQ ? answers[currentQ.id] || "" : ""} onChange={(e) => handleAnswerChange(e.target.value)} disabled={currentQ && lockedAnswers[currentQ.id]} className="w-full h-full bg-transparent text-lg md:text-xl outline-none disabled:text-gray-500 font-bold" />
                                         ) : (
                                             <div className="flex space-x-2 md:space-x-4 w-full h-full items-center overflow-x-auto no-scrollbar">
                                                 {currentQ && currentQ.options.map((opt, idx) => (
-                                                    <button key={idx} disabled={currentQ && lockedAnswers[currentQ.id]} onClick={() => handleAnswerChange(idx)} className={`flex items-center space-x-1 px-1.5 py-1 rounded whitespace-nowrap ${currentQ && answers[currentQ.id] === idx ? 'text-blue-600 font-bold bg-blue-50' : 'text-gray-600 hover:bg-gray-200'}`}>
-                                                        {/* 選択中の丸印も青に */}
+                                                    <button key={idx} disabled={currentQ && lockedAnswers[currentQ.id]} onClick={() => handleAnswerChange(idx)} className={`flex items-center space-x-1 px-1.5 py-1 rounded whitespace-nowrap transition-colors ${currentQ && answers[currentQ.id] === idx ? 'text-blue-600 font-bold bg-blue-50' : 'text-gray-600 hover:bg-gray-200'}`}>
                                                         <span className={`w-3 h-3 md:w-4 md:h-4 rounded-full border flex-shrink-0 ${currentQ && answers[currentQ.id] === idx ? 'bg-blue-600 border-blue-600' : 'border-gray-400'}`}></span>
                                                         <span className="text-sm md:text-base">{getCircledNumber(idx)} {opt}</span>
                                                     </button>
@@ -702,7 +712,6 @@
                                     </div>
                                     
                                     <div className="w-20 md:w-32 shrink-0">
-                                        {/* 解答・リセットボタン：赤→青 */}
                                         {currentQ && lockedAnswers[currentQ.id] ? (
                                             <button onClick={resetAnswer} className="w-full h-full border-2 border-blue-600 text-blue-600 font-bold hover:bg-blue-50 text-sm md:text-lg rounded-sm transition-colors">リセット</button>
                                         ) : (
@@ -716,8 +725,8 @@
                             </div>
                         </div>
 
-                        <div className="hidden md:flex w-64 bg-white border-l border-gray-300 flex-col shrink-0 overflow-hidden h-full">
-                            <div ref={listContainerRef} className="flex-1 overflow-y-auto custom-scrollbar pb-20">
+                        <div className="hidden md:flex w-64 bg-white border-l border-gray-300 flex-col shrink-0 overflow-hidden h-full shadow-lg">
+                            <div className="flex-1 overflow-y-auto custom-scrollbar pb-20">
                                 {config.map((q, idx) => (
                                     <QuestionListItem key={q.id} ref={(el) => itemRefs.current[q.id] = el} q={q} isActive={currentQIndex === idx} isAnswered={!!lockedAnswers[q.id]} isBookmarked={!!bookmarks[q.id]} userAnswer={answers[q.id]} onClick={() => setCurrentQIndex(idx)} />
                                 ))}
@@ -813,7 +822,7 @@
             };
 
             const shareOnX = () => {
-                const text = `${userName}はriddle${riddleId}で${results.totalScore}点獲得しました！判定は${getGrade(results.totalScore)}です！\nあなたも謎を解いてみよう\n#謎解き模擬試験\n\nhttps://maruten0420.github.io/Nazoken-Modoki/`;
+                const text = `${userName}は模試で${results.totalScore}点獲得しました！判定は${getGrade(results.totalScore)}です！\nあなたも謎を解いてみよう\n#謎解き模擬試験\n\nhttps://maruten0420.github.io/Nazoken-Modoki/`;
                 const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
                 window.open(url, '_blank');
             };
@@ -824,52 +833,49 @@
                 return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
             };
 
-            // Modal Controls
-            const openModal = (index, type) => {
-                setModalState({ index, type });
+            const openModal = async (index, type) => {
+                const item = results.grading[index];
+                let resolvedSrcs = [];
+                if (type === 'image') {
+                    const found = await resolveImage(item.imageSrcs);
+                    resolvedSrcs = found ? [found] : [];
+                } else {
+                    // 解説画像が複数枚あるかチェック
+                    resolvedSrcs = await resolveMultipleImages(item.explanationSrcs);
+                }
+                setModalState({ index, type, srcs: resolvedSrcs });
             };
+
             const closeModal = () => setModalState(null);
             
             const goPrev = () => {
                 if (modalState) {
                     const newIndex = modalState.index > 0 ? modalState.index - 1 : results.grading.length - 1;
-                    setModalState({ ...modalState, index: newIndex });
+                    openModal(newIndex, modalState.type);
                 }
             };
             const goNext = () => {
                 if (modalState) {
                     const newIndex = modalState.index < results.grading.length - 1 ? modalState.index + 1 : 0;
-                    setModalState({ ...modalState, index: newIndex });
+                    openModal(newIndex, modalState.type);
                 }
             };
             const toggleType = () => {
                 if (modalState) {
-                    setModalState({ 
-                        ...modalState, 
-                        type: modalState.type === 'image' ? 'explanation' : 'image' 
-                    });
+                    openModal(modalState.index, modalState.type === 'image' ? 'explanation' : 'image');
                 }
             };
 
             const currentModalData = modalState ? results.grading[modalState.index] : null;
-            const currentModalSrcs = modalState 
-                ? (modalState.type === 'image' ? currentModalData.imageSrcs : currentModalData.explanationSrcs)
-                : null;
-            
-            const isScrollMode = modalState && modalState.type === 'explanation';
 
             return (
-                // 変更: 背景色(bg-gray-50)を削除し、透明(bg-transparent)にして親の背景画像を見せる
                 <div className="flex flex-col h-full font-sans overflow-hidden relative z-20 bg-transparent">
-                     {/* ヘッダー：赤→青 */}
                      <div className="bg-white border-b-2 border-blue-500 h-12 md:h-14 flex items-center justify-between px-2 md:px-4 shrink-0 z-20">
                         <div className="flex items-center space-x-2 md:space-x-4">
                             <div className="h-6 md:h-8"><img src="deco/logo.png" alt="ロゴ" className="h-full object-contain" /></div>
-                            <div className="text-xs text-gray-500 hidden md:block">ユーザーネーム: {userName}</div>
                         </div>
                     </div>
 
-                     {/* スコアボード：赤→青 */}
                      <div className="border-b-4 border-blue-600 p-4 bg-white shrink-0 shadow-sm text-center flex flex-row justify-center items-center gap-2 md:gap-4">
                         <div className="text-base sm:text-xl md:text-4xl font-bold text-gray-800 whitespace-nowrap">
                             判定: <span className="text-blue-600">{getGrade(results.totalScore)}</span>
@@ -884,7 +890,7 @@
                         </div>
                     </div>
                     
-                    <div className="flex-1 overflow-y-auto p-2 md:p-8 grid-pattern">
+                    <div className="flex-1 overflow-y-auto p-2 md:p-8 grid-pattern custom-scrollbar">
                         <div className="max-w-5xl mx-auto bg-white shadow-xl rounded-xl overflow-hidden border border-blue-100">
                             <table className="w-full text-left border-collapse text-sm md:text-base">
                                 <thead className="bg-blue-50 border-b border-blue-200">
@@ -903,22 +909,21 @@
                                         <tr key={row.id} className="border-b border-gray-100 hover:bg-blue-50 transition-colors">
                                             <td className="p-2 md:p-3 text-center font-bold text-blue-800 font-number">{row.id}</td>
                                             <td className="p-2 md:p-3 text-center text-gray-600">{row.points}点</td>
-                                            <td className="p-2 md:p-3 text-green-700 font-medium break-all">{row.correctAns}</td>
-                                            <td className="p-2 md:p-3 text-gray-800 break-all">{row.userAns}</td>
+                                            <td className="p-2 md:p-3 text-green-700 font-bold break-all">{row.correctAns}</td>
+                                            <td className="p-2 md:p-3 text-gray-800 break-all font-bold">{row.userAns}</td>
                                             <td className="p-2 md:p-3 text-center">
-                                                {/* 正誤判定のアイコン色は赤緑で維持（視認性優先） */}
                                                 {row.isCorrect ? <i className="fas fa-check-circle text-green-500 text-xl md:text-2xl"></i> : <i className="fas fa-times-circle text-red-500 text-xl md:text-2xl"></i>}
                                             </td>
                                             <td className="p-2 md:p-3 text-center">
-                                                <button onClick={() => openModal(idx, 'image')} className="text-gray-500 hover:text-blue-600 transition-colors flex items-center justify-center w-full">
-                                                    <i className="far fa-image text-xl mr-1"></i>
-                                                    <span className="text-xs font-bold">問題</span>
+                                                <button onClick={() => openModal(idx, 'image')} className="text-gray-500 hover:text-blue-600 transition-colors flex flex-col md:flex-row items-center justify-center w-full">
+                                                    <i className="far fa-image text-xl md:mr-1"></i>
+                                                    <span className="text-[10px] md:text-xs font-bold">問題</span>
                                                 </button>
                                             </td>
                                             <td className="p-2 md:p-3 text-center">
-                                                <button onClick={() => openModal(idx, 'explanation')} className="text-gray-500 hover:text-blue-600 transition-colors flex items-center justify-center w-full">
-                                                    <i className="fas fa-book-open text-xl mr-1"></i>
-                                                    <span className="text-xs font-bold">解説</span>
+                                                <button onClick={() => openModal(idx, 'explanation')} className="text-gray-500 hover:text-blue-600 transition-colors flex flex-col md:flex-row items-center justify-center w-full">
+                                                    <i className="fas fa-book-open text-xl md:mr-1"></i>
+                                                    <span className="text-[10px] md:text-xs font-bold">解説</span>
                                                 </button>
                                             </td>
                                         </tr>
@@ -927,7 +932,6 @@
                             </table>
                         </div>
                         <div className="flex flex-col items-center justify-center mt-8 pb-8 space-y-4">
-                             {/* ボタン：赤→青 */}
                              <button onClick={onRestart} className="bg-blue-600 text-white font-bold text-lg py-4 px-12 rounded-full hover:bg-blue-700 shadow-lg transition-all hover:shadow-xl hover:-translate-y-0.5">トップページに戻る</button>
                              <button onClick={shareOnX} className="bg-black text-white font-bold text-lg py-3 px-10 rounded-full hover:bg-gray-800 shadow-lg transition-all flex items-center hover:-translate-y-0.5">
                                 <i className="fab fa-x-twitter mr-2 text-xl"></i> 𝕏で結果報告！
@@ -938,58 +942,38 @@
                     {modalState && (
                         <div className="fixed inset-0 z-50 bg-blue-900/90 flex items-center justify-center p-4 animate-fade-in backdrop-blur-sm" onClick={closeModal}>
                             <div className="relative w-full max-w-5xl h-full flex flex-col pointer-events-none">
-                                {/* Close Button */}
                                 <div className="flex justify-end p-2 pointer-events-auto">
                                     <button onClick={closeModal} className="text-white hover:text-blue-200 transition-colors">
                                         <i className="fas fa-times text-3xl"></i>
                                     </button>
                                 </div>
 
-                                {/* Main Content */}
-                                <div 
-                                    className={`flex-1 relative pointer-events-auto bg-white rounded-xl mb-2 shadow-2xl ${isScrollMode ? 'overflow-y-auto custom-scrollbar' : 'overflow-hidden flex items-center justify-center'}`} 
-                                    onClick={e => e.stopPropagation()}
-                                >
-                                    <AsyncImage 
-                                        srcs={currentModalSrcs} 
-                                        alt="詳細" 
-                                        className={isScrollMode ? "w-full h-auto block" : "max-w-full max-h-full object-contain"} 
-                                        mode={isScrollMode ? 'scroll' : 'fit'}
-                                        fallback={<div className="text-gray-500 p-4 text-center">画像が見つかりません</div>} 
-                                    />
+                                <div className="flex-1 relative pointer-events-auto bg-white rounded-xl mb-2 shadow-2xl overflow-y-auto custom-scrollbar" onClick={e => e.stopPropagation()}>
+                                    {modalState.srcs.length > 0 ? (
+                                        <div className="explanation-scroll-container">
+                                            {modalState.srcs.map((s, i) => (
+                                                <img key={i} src={s} alt={`詳細 ${i+1}`} className="w-full h-auto block rounded" />
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="text-gray-500 p-8 text-center flex flex-col items-center h-full justify-center">
+                                            <i className="fas fa-image text-5xl mb-4 text-blue-100"></i>
+                                            画像が見つかりません
+                                        </div>
+                                    )}
                                 </div>
 
-                                {/* Navigation Bar */}
                                 <div className="bg-white rounded-full p-2 flex items-center justify-between pointer-events-auto shadow-xl select-none border border-blue-100" onClick={e => e.stopPropagation()}>
-                                    <button 
-                                        onClick={goPrev} 
-                                        className={`w-12 h-12 flex items-center justify-center rounded-full transition-colors text-blue-700 hover:bg-blue-50 active:bg-blue-100`}
-                                    >
-                                        <i className="fas fa-chevron-left text-2xl"></i>
-                                    </button>
+                                    <button onClick={goPrev} className="w-12 h-12 flex items-center justify-center rounded-full transition-colors text-blue-700 hover:bg-blue-50 active:bg-blue-100"><i className="fas fa-chevron-left text-2xl"></i></button>
 
                                     <div className="flex flex-col items-center">
-                                        <div className="text-sm font-bold text-gray-500 mb-1">
-                                            No.{currentModalData.id}
-                                        </div>
-                                        <button 
-                                            onClick={toggleType}
-                                            className={`px-6 py-2 rounded-full font-bold text-white shadow transition-transform active:scale-95 flex items-center ${modalState.type === 'image' ? 'bg-blue-600 hover:bg-blue-700' : 'bg-green-600 hover:bg-green-700'}`}
-                                        >
-                                            {modalState.type === 'image' ? (
-                                                <><i className="fas fa-book-open mr-2"></i>解説を見る</>
-                                            ) : (
-                                                <><i className="far fa-image mr-2"></i>問題を見る</>
-                                            )}
+                                        <div className="text-xs font-bold text-gray-400 mb-1">No.{currentModalData.id}</div>
+                                        <button onClick={toggleType} className={`px-6 py-2 rounded-full font-bold text-white shadow transition-transform active:scale-95 flex items-center ${modalState.type === 'image' ? 'bg-blue-600 hover:bg-blue-700' : 'bg-green-600 hover:bg-green-700'}`}>
+                                            {modalState.type === 'image' ? <><i className="fas fa-book-open mr-2"></i>解説を見る</> : <><i className="far fa-image mr-2"></i>問題を見る</>}
                                         </button>
                                     </div>
 
-                                    <button 
-                                        onClick={goNext} 
-                                        className={`w-12 h-12 flex items-center justify-center rounded-full transition-colors text-blue-700 hover:bg-blue-50 active:bg-blue-100`}
-                                    >
-                                        <i className="fas fa-chevron-right text-2xl"></i>
-                                    </button>
+                                    <button onClick={goNext} className="w-12 h-12 flex items-center justify-center rounded-full transition-colors text-blue-700 hover:bg-blue-50 active:bg-blue-100"><i className="fas fa-chevron-right text-2xl"></i></button>
                                 </div>
                             </div>
                         </div>
@@ -1006,13 +990,13 @@
             const [loading, setLoading] = useState(false);
             const viewportHeight = useViewportHeight();
             const [timeLimit, setTimeLimit] = useState(60);
-            const [currentRiddleId, setCurrentRiddleId] = useState(1);
+            const [currentRiddleId, setCurrentRiddleId] = useState("");
             const [finalTime, setFinalTime] = useState(0);
 
-            const loadRiddleData = async (riddleId) => {
+            const loadRiddleData = async (riddleObj) => {
                 setLoading(true);
                 try {
-                    const csvPath = `riddle/riddle${riddleId}/riddle${riddleId}.csv`;
+                    const csvPath = riddleObj.path;
                     const response = await fetch(csvPath);
                     if (!response.ok) throw new Error('CSV not found');
                     const buffer = await response.arrayBuffer();
@@ -1022,12 +1006,9 @@
                     if (lines.length < 1) throw new Error('Empty CSV');
 
                     const headCols = lines[0].split(',');
-                    const totalStr = headCols[0] || '0';
-                    const selCountStr = headCols[1] || '0';
-                    const timeLimitStr = headCols[2] || '';
-                    const totalQuestions = parseInt(totalStr, 10) || 0;
-                    const selectionCount = parseInt(selCountStr, 10) || 0;
-                    const parsedLimit = parseInt(timeLimitStr, 10);
+                    const totalQuestions = parseInt(headCols[0], 10) || 0;
+                    const selectionCount = parseInt(headCols[1], 10) || 0;
+                    const parsedLimit = parseInt(headCols[2], 10);
                     setTimeLimit(!isNaN(parsedLimit) && parsedLimit > 0 ? parsedLimit : 60);
 
                     const selectionMap = {};
@@ -1036,13 +1017,14 @@
                         const cols = lines[i] ? lines[i].split(',') : [];
                         const qId = parseInt(cols[0], 10);
                         if (isNaN(qId)) continue;
-                        const options = cols.slice(1).filter(opt => opt && opt.trim() !== '');
-                        selectionMap[qId] = options;
+                        selectionMap[qId] = cols.slice(1).filter(opt => opt && opt.trim() !== '');
                     }
 
                     const tempConfig = [];
                     const startAnswerLine = selectionCount + 1;
-                    
+                    const dir = csvPath.substring(0, csvPath.lastIndexOf('/'));
+                    const baseFolder = riddleObj.label;
+
                     for (let i = 0; i < totalQuestions; i++) {
                         const lineIdx = startAnswerLine + i;
                         if (lineIdx >= lines.length) break;
@@ -1051,32 +1033,45 @@
                         const validAnswers = cols.slice(1).filter(a => a && a.trim() !== '');
                         const primaryAnswer = cols[1] ? cols[1].trim() : ""; 
                         const qId = i + 1;
-                        const isSelection = !!selectionMap[qId];
-                        const qNum = String(qId).padStart(2, '0');
-                        const imgBase = `riddle/riddle${riddleId}/riddle${riddleId}_${qNum}`;
-                        const ansBase = `riddle/riddle${riddleId}/answer_${qNum}`;
-                        const imageSrcs = FILE_EXTENSIONS.map(ext => imgBase + ext);
-                        const explanationSrcs = FILE_EXTENSIONS.map(ext => ansBase + ext);
+                        
+                        // 画像パスの候補（桁数変動に対応）
+                        const qNums = [String(qId), String(qId).padStart(2, '0')];
+                        
+                        // 問題画像パターン: riddle{フォルダ名}_{番号}.png
+                        const imageSrcs = [];
+                        for (const n of qNums) {
+                            for (const ext of FILE_EXTENSIONS) {
+                                imageSrcs.push(`${dir}/${baseFolder}_${n}${ext}`);
+                            }
+                        }
+
+                        // 解説画像パターン: answer_{番号}.png (または番号.png)
+                        const explanationSrcs = [];
+                        for (const n of qNums) {
+                            for (const ext of FILE_EXTENSIONS) {
+                                explanationSrcs.push(`${dir}/answer_${n}${ext}`);
+                                explanationSrcs.push(`${dir}/answer${n}${ext}`); // 頭にアンダーバー無しも一応考慮
+                            }
+                        }
+
                         tempConfig.push({
                             id: qId,
-                            imageSrcs: imageSrcs,
-                            explanationSrcs: explanationSrcs,
-                            points: points,
-                            type: isSelection ? 'choice' : 'text',
+                            imageSrcs,
+                            explanationSrcs,
+                            points,
+                            type: selectionMap[qId] ? 'choice' : 'text',
                             options: selectionMap[qId] || [],
                             correctAnswerList: validAnswers,
                             primaryAnswer: primaryAnswer
                         });
                     }
 
-                    const preloadPromises = tempConfig.map(q => resolveImage(q.imageSrcs));
-                    const resolvedSrcs = await Promise.all(preloadPromises);
-
-                    resolvedSrcs.forEach((src, idx) => {
-                        if (src) {
-                            tempConfig[idx].imageSrcs = [src]; 
-                        }
+                    // 最初の問題画像だけ事前解決して表示をスムーズにする
+                    const preloads = tempConfig.map(async (q) => {
+                        const found = await resolveImage(q.imageSrcs);
+                        if (found) q.imageSrcs = [found];
                     });
+                    await Promise.all(preloads);
 
                     setConfig(tempConfig);
                     setScreen('exam'); 
@@ -1088,10 +1083,10 @@
                 }
             };
 
-            const startExam = (name, riddleId) => {
+            const startExam = (name, riddleObj) => {
                 setUserName(name);
-                setCurrentRiddleId(riddleId); 
-                loadRiddleData(riddleId);
+                setCurrentRiddleId(riddleObj.label); 
+                loadRiddleData(riddleObj);
             };
 
             const finishExam = (answers, time) => { 
@@ -1104,12 +1099,11 @@
             if (loading) {
                 return <div className="w-full flex items-center justify-center bg-blue-50 font-sans text-xl font-bold flex-col" style={{ height: viewportHeight }}>
                     <div className="mb-4"><i className="fas fa-spinner fa-spin text-4xl text-blue-600"></i></div>
-                    <div className="text-blue-900">試験データを準備中...</div>
+                    <div className="text-blue-900 font-bold">試験データを準備中...</div>
                     <div className="text-sm text-blue-500 mt-2 font-normal">画像の読み込みを行っています</div>
                 </div>;
             }
 
-            // 外枠デザインの変更：直線だけではなく工夫（二重線＋角丸＋コーナー装飾）
             return (
                 <div 
                     className="w-full font-sans border-[4px] md:border-[8px] border-blue-800 border-double box-border overflow-hidden relative rounded-xl shadow-2xl m-auto"
@@ -1119,9 +1113,7 @@
                     <div style={{ position: 'absolute', inset: 0, zIndex: -1, backgroundImage: "url('deco/back.png')", backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center', opacity: 0.1, mixBlendMode: 'multiply' }}></div>
 
                     {screen === 'start' && <StartScreen onStart={startExam} initialName={userName} />}
-                    
                     {screen === 'exam' && <ExamScreen userName={userName} onFinish={finishExam} config={config} timeLimit={timeLimit} />}
-                    
                     {screen === 'finish' && <FinishScreen userAnswers={finalAnswers} onRestart={restart} config={config} riddleId={currentRiddleId} userName={userName} timeTaken={finalTime} />}
                 </div>
             );
@@ -1129,6 +1121,16 @@
 
         const root = ReactDOM.createRoot(document.getElementById('root'));
         root.render(<App />);
+
+        function useViewportHeight() {
+            const [height, setHeight] = useState(window.innerHeight);
+            useEffect(() => {
+                const h = () => setHeight(window.innerHeight);
+                window.addEventListener('resize', h);
+                return () => window.removeEventListener('resize', h);
+            }, []);
+            return height;
+        }
     </script>
 </body>
 </html>
