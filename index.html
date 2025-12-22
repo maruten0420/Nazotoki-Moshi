@@ -50,7 +50,7 @@
         const { useState, useEffect, useRef, useMemo, forwardRef, useCallback } = React;
 
         // --- Constants ---
-        const FILE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.jfif', '.gif'];
+        const FILE_EXTENSIONS = ['.png', '.PNG', '.jpg', '.jpeg', '.jfif', '.gif'];
         const MAX_RIDDLE_CHECK = 20;
 
         // --- Custom Hook ---
@@ -460,16 +460,15 @@
                             <div className="flex flex-col items-center justify-center mt-8 md:mt-12 space-y-4">
                                 {/* ボタン：赤→青 */}
                                 {/* ★追加：開始前説明画像（存在する場合のみ表示） */}
-                                {selectedRiddle && (
-                                    <AsyncImage
-                                        srcs={[
-                                            `riddle/riddle${String(selectedRiddle).padStart(2,'0')}/riddle${selectedRiddle}_00.png`
-                                        ]}
-                                        fallback={null}
-                                        className="w-full h-auto mb-4"
-                                        mode="scroll"
-                                    />
+                                {selectedRiddle !== null && selectedRiddle !== 0 && (
+                                  <AsyncImage
+                                    srcs={[`riddle/riddle${String(selectedRiddle).padStart(2,'0')}/riddle${selectedRiddle}_00.png`]}
+                                    fallback={null}
+                                    className="w-full h-auto mb-4"
+                                    mode="scroll"
+                                  />
                                 )}
+
                                 <button onClick={() => selectedRiddle && onStart(handleName || "(未入力)", selectedRiddle)} disabled={!selectedRiddle} className={`font-bold text-lg md:text-xl py-3 md:py-4 px-8 md:px-12 rounded-full shadow-lg transition-all ${selectedRiddle ? 'bg-blue-600 hover:bg-blue-700 text-white hover:shadow-xl' : 'bg-gray-300 text-white cursor-not-allowed'}`}>模試を受ける</button>
                                 <div className="text-xs text-gray-500 text-left leading-relaxed w-full max-w-lg bg-gray-50 p-4 rounded-lg border border-gray-200">
                                     <p>・このサイトは本家謎検の挙動とは異なることがあります。</p>
@@ -1060,7 +1059,9 @@
                         const primaryAnswer = cols[1] ? cols[1].trim() : ""; 
                         const qId = i + 1;
                         const isSelection = !!selectionMap[qId];
-                        const imgBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/riddle${riddleId}_${qId}`;
+                        const qStr = String(qId).padStart(2, '0');
+                        const imgBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/riddle${riddleId}_${qStr}`;
+
                         const ansBase = `riddle/riddle${String(riddleId).padStart(2,'0')}/answer_${qId}`;
 
                         const imageSrcs = FILE_EXTENSIONS.map(ext => imgBase + ext);
