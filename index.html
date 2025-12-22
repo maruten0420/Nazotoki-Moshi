@@ -388,24 +388,30 @@
                 const fetchRiddleInfo = async () => {
                     setRiddleInfo({ creator: '読み込み中...', count: '...', limit: '...' });
                     try {
-                        const csvPath = `riddle/riddle${selectedRiddle}/riddle${selectedRiddle}.csv`;
+                        const rid = String(selectedRiddle).padStart(2, '0');
+                        const csvPath = `riddle/riddle${rid}/riddle${selectedRiddle}.csv`;
                         const response = await fetch(csvPath);
                         if (!response.ok) throw new Error('Not found');
-                        const buffer = await response.arrayBuffer();
-                        const decoder = new TextDecoder('utf-8');
-                        const text = decoder.decode(buffer);
+
+                        const text = await response.text();
                         const firstLine = text.split(/\r\n|\n/)[0];
                         if (!firstLine) throw new Error('Empty');
-                        const [count, , limit, creator] = firstLine.split(',');
+
+                        const cols = firstLine.split(',');
+                        const count   = cols[0]?.trim();
+                        const limit   = cols[2]?.trim();
+                        const creator = cols[3]?.trim();
+
                         setRiddleInfo({
-                            count: count ? `${count}問` : '不明',
-                            limit: limit ? `${limit}分` : '不明',
-                            creator: creator ? creator.trim() : '不明'
+                            count:   count   ? `${count}問` : '不明',
+                            limit:   limit   ? `${limit}分` : '不明',
+                            creator: creator || '不明'
                         });
-                    } catch (e) {
+                    } catch {
                         setRiddleInfo({ creator: '不明', count: '不明', limit: '不明' });
                     }
                 };
+
                 fetchRiddleInfo();
             }, [selectedRiddle]);
 
