@@ -373,11 +373,12 @@
                     if (results.length) setSelectedRiddle(results[0]);
                     setIsChecking(false);
                 };
-                checkRiddles();
-            }, []);
+
+                checkRiddles();   // ★これが必要
+            }, []);               // ★ここで useEffect を閉じる
 
 
-            // 選択中セットの情報取得 useEffect（← 別にする）
+            // ← ここから「別の」useEffect
             useEffect(() => {
                 if (!selectedRiddle) {
                     setRiddleInfo({ creator: '-', count: '-', limit: '-' });
@@ -385,19 +386,23 @@
                 }
 
                 const fetchRiddleInfo = async () => {
+                    setRiddleInfo({ creator: '読み込み中...', count: '...', limit: '...' });
                     try {
-                        const csvPath = `riddle/riddle${String(selectedRiddle).padStart(2,'0')}/riddle${selectedRiddle}.csv`;
+                        const csvPath = `riddle/riddle${selectedRiddle}/riddle${selectedRiddle}.csv`;
                         const response = await fetch(csvPath);
-                        const text = await response.text();
+                        if (!response.ok) throw new Error('Not found');
+                        const buffer = await response.arrayBuffer();
+                        const decoder = new TextDecoder('utf-8');
+                        const text = decoder.decode(buffer);
                         const firstLine = text.split(/\r\n|\n/)[0];
-                        const [count,,limit,creator] = firstLine.split(',');
-
+                        if (!firstLine) throw new Error('Empty');
+                        const [count, , limit, creator] = firstLine.split(',');
                         setRiddleInfo({
                             count: count ? `${count}問` : '不明',
                             limit: limit ? `${limit}分` : '不明',
-                            creator: creator || '不明'
+                            creator: creator ? creator.trim() : '不明'
                         });
-                    } catch {
+                    } catch (e) {
                         setRiddleInfo({ creator: '不明', count: '不明', limit: '不明' });
                     }
                 };
